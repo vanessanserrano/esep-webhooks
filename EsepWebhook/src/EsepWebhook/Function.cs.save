@@ -1,0 +1,44 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using Amazon.Lambda.Core;
+using Newtonsoft.Json;
+
+// Assembly attribute to enable the Lambda function's JSON input to be converted into a .NET class.
+[assembly: LambdaSerializer(typeof(Amazon.Lambda.Serialization.SystemTextJson.DefaultLambdaJsonSerializer))]
+
+namespace EsepWebhook;
+
+public class Function
+{
+    // Reuse one HttpClient instance
+    private static readonly HttpClient HttpClient = new HttpClient();
+    
+    /// <summary>
+    /// Lambda handler. Receives the GitHub JSON payload (or Postman test JSON) as an object.
+    /// </summary>
+    public string FunctionHandler(object input, ILambdaContext context)
+    {
+        context.Logger.LogInformation($"FunctionHandler received: {input}");
+
+        // Parse the incoming JSON into a dynamic object
+        dynamic json = JsonConvert.DeserializeObject<dynamic>(input.ToString());
+
+        // For *real* GitHub webhooks (no proxy), json.issue.html_url exists.
+        // For the Postman test body you used, it also exists.
+        string payload = $"{{\"text\":\"Issue Created: {json.issue.html_url}\"}}";
+
+        var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            Environment.GetEnvironmentVariable("SLACK_URL"))
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+        };
+
+        var response = HttpClient.Send(request);
+        using var reader = new StreamReader(response.Content.ReadAsStream());
+        return reader.ReadToEnd();
+    }
+}
+
